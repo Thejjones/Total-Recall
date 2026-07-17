@@ -65,6 +65,21 @@ const TOOLS = [
     },
   },
   {
+    name: 'record_activity',
+    description: 'Log completed work into memory so future sessions (in any tool) can recall it. Call this after finishing a meaningful task in environments without automatic capture (Kiro, Cursor, Claude Desktop). One call per completed task — summarize what was done, not every step.',
+    inputSchema: {
+      type: 'object',
+      required: ['summary'],
+      properties: {
+        summary: { type: 'string', description: 'what got done and any key decisions, 1-3 sentences' },
+        request: { type: 'string', description: 'what the user originally asked for (helps future recall), 1 sentence' },
+        project: { type: 'string', description: 'project slug; omit to use the current working directory’s project' },
+        files_modified: { type: 'array', items: { type: 'string' }, description: 'files created or changed' },
+        session_id: { type: 'string', description: 'stable id to group related calls; omit to group by tool+day' },
+      },
+    },
+  },
+  {
     name: 'list_projects',
     description: 'List projects that have memory, with activity counts and last-active times. Use to find the right project slug.',
     inputSchema: { type: 'object', properties: {} },
@@ -83,7 +98,7 @@ const sanitizeProject = (p) => (p ? String(p).replace(/[^a-zA-Z0-9-]/g, '-') : u
 
 async function callTool(name, args = {}) {
   ensureDirs();
-  const known = new Set(['search_memory', 'get_context', 'remember', 'list_projects', 'memory_status']);
+  const known = new Set(['search_memory', 'get_context', 'remember', 'record_activity', 'list_projects', 'memory_status']);
   if (!known.has(name)) throw new UnknownToolError(`unknown tool: ${name}`);
   const store = openStore();
   try {
@@ -120,6 +135,31 @@ async function callTool(name, args = {}) {
       return res.skipped
         ? `Queued (${target}): ${text} — another indexer pass is active; it will land within moments.`
         : `Remembered (${target}): ${text}`;
+    }
+    if (name === 'record_activity') {
+      const summary = String(args.summary || '').trim().slice(0, 2000);
+      if (summary.length < 12) return 'Summary too short — describe what was actually done.';
+      const project = sanitizeProject(args.project) || defaultProject() || sanitizeProject(projectSlug(process.cwd()));
+      // group same-day external-tool work into one session unless caller manages ids
+      const sessionId = String(args.session_id || `ext-${new Date().toISOString().slice(0, 10)}-${project}`).slice(0, 120);
+      const ts = new Date().toISOString();
+      const request = String(args.request || '').trim().slice(0, 1000);
+      if (request) {
+        writeQueueEvent({ kind: 'prompt', ts, sessionId, project, payload: { prompt: request } });
+      }
+      writeQueueEvent({
+        kind: 'stop',
+        ts,
+        sessionId,
+        project,
+        payload: {
+          last_assistant_message: summary,
+          // no transcript_path — external tools declare their files instead
+          files_modified: Array.isArray(args.files_modified) ? args.files_modified : undefined,
+        },
+      });
+      const res = await runIndexerPass({ deadlineMs: 8000 });
+      return `${res.skipped ? 'Queued' : 'Recorded'} to project ${project} (session ${sessionId}).`;
     }
     if (name === 'list_projects') {
       const rows = store.projectsOverview(25);

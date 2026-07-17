@@ -112,6 +112,26 @@ Claude Desktop — manual alternative, add to `claude_desktop_config.json` (Sett
 }
 ```
 
+### Kiro (AWS IDE)
+
+Kiro users share the same machine-local memory via MCP. Add to `~/.kiro/settings/mcp.json` (user-level, applies to all workspaces; Kiro hot-reloads on save):
+
+```json
+{
+  "mcpServers": {
+    "total-recall": {
+      "command": "node",
+      "args": ["<path-to-repo>/src/mcp-server.mjs"],
+      "autoApprove": ["search_memory", "get_context", "list_projects", "memory_status"]
+    }
+  }
+}
+```
+
+Use an absolute path to the script (avoids Windows `.cmd` shim issues). `autoApprove` covers the read-only tools; `remember` and `record_activity` stay prompt-approved by default — add them to the list once the team trusts the flow.
+
+Kiro has no session hooks, so capture there is **instruction-driven**: copy `kiro/total-recall.md` from this repo into your workspace's `.kiro/steering/` directory. It tells Kiro's agent to check memory before non-trivial tasks and call `record_activity` when it finishes work — so Kiro sessions land in the same store Claude Code reads. Enterprise note: if your org enforces Kiro's MCP registry allowlist, the registry only accepts npm/PyPI/OCI-packaged servers or remote URLs — ask your admin to allowlist it (npm packaging available on request).
+
 Caveats worth knowing:
 
 - **Cowork:** remote Cowork sessions run in a cloud sandbox and cannot reach local stdio servers; local-mode Cowork sessions can. Regular Desktop chats always can.

@@ -104,6 +104,12 @@ export function applyEvent(store, ev) {
       delta = extractDelta(payload.transcript_path, from);
       if (delta.newOffset > from) store.setState(offsetKey, delta.newOffset);
     }
+    // external recorders (record_activity from Kiro/Cursor/Desktop) have no
+    // transcript — they declare touched files directly on the event
+    if (Array.isArray(payload.files_modified)) {
+      const declared = payload.files_modified.filter((f) => typeof f === 'string').map((f) => String(f).slice(0, 300)).slice(0, 50);
+      delta.filesModified = [...new Set([...delta.filesModified, ...declared])];
+    }
     const summaryText = String(payload.last_assistant_message || delta.assistantTail || '').slice(0, 2000);
     const hasContent = summaryText.trim()
       || Object.keys(delta.toolCounts).length
