@@ -34,7 +34,7 @@ for (let i = 0; i < rest.length; i++) {
 }
 
 const commands = {
-  search, status, context, doctor, rebuild, migrate, install, uninstall, index, viewer, normalize,
+  search, status, context, doctor, rebuild, migrate, install, uninstall, index, viewer, normalize, remember,
 };
 
 if (!commands[cmd]) {
@@ -48,6 +48,7 @@ if (!commands[cmd]) {
   console.log('  install | uninstall            add/remove hooks in ~/.claude/settings.json');
   console.log('  viewer [--watch] [--no-open]   generate + open the HTML dashboard');
   console.log('  normalize                      merge project rows split by drive-letter case');
+  console.log('  remember "fact" [--global]     store a durable fact (project-scoped by default)');
   process.exit(cmd ? 1 : 0);
 }
 
@@ -92,6 +93,7 @@ async function status() {
   console.log(`  prompts      : ${counts.prompts}`);
   console.log(`  turns        : ${counts.turns}`);
   console.log(`  summaries    : ${counts.summaries}`);
+  console.log(`  facts        : ${counts.facts}`);
   console.log(`  queue depth  : ${queueDepth}${queueDepth ? ` (oldest ${Math.round(q.oldestMs / 60_000)}m)` : ''}`);
   console.log(`  context files: ${contexts.length}`);
   console.log(`  enhance      : ${loadConfig().enhance ? 'on' : 'off'}`);
@@ -347,6 +349,27 @@ async function normalize() {
   }
   console.log(`Normalized ${mapping.size} project key(s). Counts now consolidated.`);
   store.close();
+}
+
+async function remember() {
+  const text = positional.join(' ').trim();
+  if (!text) { console.log('usage: remember "durable fact" [--global] [--project <slug>]'); return; }
+  if (text.length < 8) { console.error('Fact too short — give one complete sentence.'); process.exit(1); }
+  ensureDirs();
+  const { writeQueueEvent } = await import('./lib/paths.mjs');
+  // --project is untrusted input that becomes a filename — same strip as ingest
+  const project = flags.global ? '' : String(flags.project || projectSlug(process.cwd())).replace(/[^a-zA-Z0-9-]/g, '-');
+  writeQueueEvent({
+    kind: 'fact',
+    ts: new Date().toISOString(),
+    sessionId: 'manual',
+    project,
+    payload: { text, scope: flags.global ? 'global' : 'project', source: 'manual' },
+  });
+  const res = await runIndexerPass({ deadlineMs: 10_000 });
+  const scope = flags.global ? 'global' : `project ${project}`;
+  if (res.skipped) console.log(`Queued (${scope}): ${text} — an active indexer pass will land it momentarily.`);
+  else console.log(`Remembered (${scope}): ${text}`);
 }
 
 async function viewer() {

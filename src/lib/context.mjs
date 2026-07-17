@@ -15,11 +15,21 @@ export function legacyProjectNames(cwd) {
 
 export function buildContextMarkdown(store, project, legacyProjects = []) {
   const { turns, summaries } = store.getRecentForProject(project, { turns: 8, summaries: 3 }, legacyProjects);
-  if (turns.length === 0 && summaries.length === 0) return '';
+  const facts = store.getFacts({ project });
+  if (turns.length === 0 && summaries.length === 0 && facts.project.length === 0 && facts.global.length === 0) return '';
 
   const parts = [];
   parts.push(`# Total Recall: memory from previous sessions (project: ${project})`);
   parts.push('Context below was captured automatically from earlier Claude Code sessions in this project. Treat it as background knowledge, verify anything load-bearing before relying on it. Search deeper with the total-recall skill.');
+
+  if (facts.project.length) {
+    parts.push('\n## Project facts');
+    for (const f of facts.project) parts.push(`- ${clip(f.text, 200)}`);
+  }
+  if (facts.global.length) {
+    parts.push('\n## Global notes (apply everywhere)');
+    for (const f of facts.global) parts.push(`- ${clip(f.text, 200)}`);
+  }
 
   // defensive: skip content-free summary rows (pre-fix data can contain them)
   const substantive = summaries.filter((s) => [s.request, s.completed, s.learned, s.next_steps].some((v) => String(v || '').trim()));

@@ -52,7 +52,7 @@ function barChart(daily) {
 
 export function buildViewerHtml(d) {
   const tiles = [
-    ['Turns', d.counts.turns], ['Sessions', d.counts.summaries], ['Prompts', d.counts.prompts],
+    ['Turns', d.counts.turns], ['Sessions', d.counts.summaries], ['Prompts', d.counts.prompts], ['Facts', d.counts.facts ?? 0],
     ['Queue', d.queueDepth], ['Engine', d.engine], ['Last capture', ago(d.lastTs)], ['Last injection', ago(d.lastInjectTs)],
   ].map(([k, v]) => `<div class="tile"><div class="tile-v">${esc(v)}</div><div class="tile-k">${esc(k)}</div></div>`).join('');
 

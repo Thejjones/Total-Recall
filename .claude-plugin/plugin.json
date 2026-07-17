@@ -1,0 +1,12 @@
+{
+  "name": "total-recall",
+  "version": "0.3.0",
+  "description": "Persistent cross-session memory for Claude Code that cannot hang your session. No daemon, no ports — capture hooks are fire-and-forget, injection reads one local file, and everything stays in ~/.recall on this machine.",
+  "author": {
+    "name": "Thejjones"
+  },
+  "homepage": "https://github.com/Thejjones/Total-Recall#readme",
+  "repository": "https://github.com/Thejjones/Total-Recall",
+  "license": "MIT",
+  "keywords": ["memory", "claude-code", "hooks", "mcp", "sessions", "context"]
+}

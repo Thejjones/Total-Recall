@@ -43,15 +43,30 @@ search (on demand)                      enhance (optional)
 
 ## Install
 
-Requires Node 22+ (which Claude Code already requires) on the machine running Claude Code.
+### Easiest: as a plugin (no terminal needed)
+
+This repo is a Claude plugin marketplace. In **Claude Code**, run:
+
+```text
+/plugin marketplace add Thejjones/Total-Recall
+/plugin install total-recall@Total-Recall
+```
+
+That installs everything in one step: capture hooks, session-start memory injection, the search skill, and the MCP tools. In **Claude Desktop**, use Settings → Plugins → Add marketplace with the same repo. Enterprise admins can approve the marketplace centrally and users install from the Plugins screen — no extensions, no commands.
+
+### Manual: from a clone
+
+Requires Node 22+ (which Claude Code already requires).
 
 ```bash
-git clone <this-repo> total-recall
+git clone https://github.com/Thejjones/Total-Recall.git total-recall
 cd total-recall
 npm install                  # optional but recommended: better-sqlite3 for FTS5 search
 node src/cli.mjs install     # backs up ~/.claude/settings.json, registers 4 hooks
 node src/cli.mjs doctor      # verify: expect all PASS
 ```
+
+Do not combine both methods on one machine — the plugin and manual hooks would double-capture. (`uninstall` removes the manual hooks if you're switching.)
 
 New sessions start capturing immediately. Memory injection begins with your **second** session in a project.
 
@@ -61,6 +76,46 @@ Optional extras:
 - **Search skill:** copy `skills/total-recall/` into `~/.claude/skills/` and edit the repo path inside so the model can search memory on demand.
 
 To remove: `node src/cli.mjs uninstall` deletes exactly the hooks it added (any other hooks are untouched). Your data stays in `~/.recall`.
+
+## Memory model
+
+Three layers, coarsest to finest:
+
+- **Facts** — durable, deduplicated statements that stay true ("uses pnpm, not npm"). Extracted conservatively by the summary-polish pass, or stored deliberately via `remember`. Project-scoped or global (global facts inject everywhere). Facts not re-confirmed in 90 days age out of injection automatically.
+- **Session summaries** — request / outcome / learned / next-steps per session.
+- **Turns** — per-turn activity: files touched, commands, errors, summaries.
+
+All three are searchable; facts and the latest summaries lead the session-start injection.
+
+## MCP server (Claude Desktop, Cursor, any MCP client)
+
+`src/mcp-server.mjs` is a dependency-free stdio MCP server exposing `search_memory`, `get_context`, `remember`, `list_projects`, and `memory_status`. It is spawned on demand by the client and dies with it — no port, no daemon, same store as the hooks. This gives non-Claude-Code surfaces (Claude Desktop chat, Cursor, etc.) read/write access to the same per-person memory.
+
+Claude Code (available in every project):
+
+```bash
+claude mcp add --scope user total-recall -- node "<path-to-repo>/src/mcp-server.mjs"
+```
+
+Claude Desktop — **one-click bundle** (for non-engineers): run `npm run pack`, which builds `dist/total-recall.mcpb`. Anyone can install it via Claude Desktop → Settings → Extensions → drag the file in. No Node install needed — Claude Desktop ships its own runtime, and the bundle has zero dependencies.
+
+Claude Desktop — manual alternative, add to `claude_desktop_config.json` (Settings → Developer → Edit Config; use forward slashes or doubled backslashes on Windows):
+
+```json
+{
+  "mcpServers": {
+    "total-recall": {
+      "command": "node",
+      "args": ["<path-to-repo>/src/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+Caveats worth knowing:
+
+- **Cowork:** remote Cowork sessions run in a cloud sandbox and cannot reach local stdio servers; local-mode Cowork sessions can. Regular Desktop chats always can.
+- **Claude Code desktop app:** settings and hooks files are shared with the CLI, but there is a known upstream bug where hooks may not fire when Claude Code runs *inside the desktop app* on Windows — the MCP tools work regardless, so desktop-app users always have search/remember even if passive capture is spotty there.
 
 ## CLI
 
@@ -73,6 +128,7 @@ index                                           run one indexer pass now
 rebuild                                         rebuild recall.db from the archives
 migrate [--from <path>]                         import a claude-mem database
 normalize                                       merge project rows split by drive-letter case (pre-v0.2 data)
+remember "fact" [--global] [--project <slug>]   store a durable fact
 install | uninstall                             manage hooks in ~/.claude/settings.json
 ```
 

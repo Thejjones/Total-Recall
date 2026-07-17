@@ -85,8 +85,10 @@ export function writeContextFile(project, text) {
 export function applyEvent(store, ev) {
   const { kind, ts, sessionId, payload = {} } = ev;
   // normalize at the ingest choke point: replaying pre-normalization archives
-  // (rebuild) must not resurrect case-split project keys
-  const project = normalizeSlug(ev.project);
+  // (rebuild) must not resurrect case-split project keys. The character strip
+  // also kills path traversal — events arrive from CLI/MCP callers too, and
+  // project becomes a context FILENAME downstream (review C14).
+  const project = normalizeSlug(ev.project).replace(/[^a-zA-Z0-9-]/g, '-');
   if (sessionId && project) store.setState(`project:${sessionId}`, project);
   if (kind === 'prompt') {
     store.insertPrompt({ ts, sessionId, project, text: String(payload.prompt || '').slice(0, 10_000) });
@@ -142,6 +144,14 @@ export function applyEvent(store, ev) {
     if (!guardValid) {
       store.setState(guardKey, JSON.stringify({ attempts: 1, turnsAt: Number.MAX_SAFE_INTEGER, ts }));
     }
+  } else if (kind === 'fact') {
+    store.upsertFact({
+      ts,
+      scope: payload.scope === 'global' ? 'global' : 'project',
+      project,
+      text: payload.text,
+      source: payload.source || 'manual',
+    });
   } else if (kind === 'migrated-prompt') {
     store.insertPrompt({ ts, sessionId, project, text: payload.text, hash: payload.hash });
   } else if (kind === 'migrated-turn') {
@@ -176,6 +186,7 @@ export async function runIndexerPass({ deadlineMs = 20_000 } = {}) {
     try { files = readdirSync(queueDir()).filter((f) => f.endsWith('.json')).sort(); } catch { files = []; }
     const touched = new Map(); // project -> cwd (for legacy names)
     const ended = new Set();
+    let globalTouched = false; // a global fact must reach EVERY project's context
     for (const f of files) {
       if (Date.now() > deadline) break;
       if (!stillOwns(lock)) { store.close(); return { skipped: 'lock-taken-over' }; }
@@ -191,11 +202,22 @@ export async function runIndexerPass({ deadlineMs = 20_000 } = {}) {
       }
       try { unlinkSync(p); } catch { /* next pass re-runs it; dedup absorbs */ }
       drained++;
-      if (ev.project) touched.set(normalizeSlug(ev.project), ev.cwd || '');
+      if (ev.project) touched.set(normalizeSlug(ev.project).replace(/[^a-zA-Z0-9-]/g, '-'), ev.cwd || '');
+      if (ev.kind === 'fact' && ev.payload?.scope === 'global') globalTouched = true;
       if (ev.kind === 'end') ended.add(ev.sessionId);
     }
     const cfg = loadConfig();
     const aliases = cfg.projectAliases || {};
+    if (globalTouched) {
+      // rebuild every existing context file (bounded; each is one cheap query)
+      try {
+        for (const f of readdirSync(contextDir()).filter((x) => x.endsWith('.md')).slice(0, 60)) {
+          if (Date.now() > deadline) break;
+          const p = f.slice(0, -3);
+          if (!touched.has(p)) touched.set(p, '');
+        }
+      } catch { /* no context dir yet */ }
+    }
     for (const [project, cwd] of touched) {
       try {
         const legacy = [...legacyProjectNames(cwd), ...(aliases[project] || [])];

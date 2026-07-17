@@ -42,7 +42,12 @@ try {
     'Summarize this coding session for future reference. Reply with ONLY a JSON object, no markdown fence, with keys:',
     '"completed" (what got done, 2-3 sentences),',
     '"learned" (non-obvious facts/decisions worth remembering, 1-3 sentences or empty string),',
-    '"next_steps" (open work, 1-2 sentences or empty string).',
+    '"next_steps" (open work, 1-2 sentences or empty string),',
+    '"facts" (array of 0-3 strings: DURABLE project facts that will still be true and useful in 3 months,',
+    'e.g. "Uses pnpm, not npm" or "Staging deploys from the develop branch".',
+    'STRICT rules for facts: no session events ("fixed the bug"), no temporary state ("tests currently failing"),',
+    'no restating the request, no speculation. If nothing qualifies, return []. An empty array is the correct',
+    'answer for most sessions — junk facts are worse than no facts.).',
     '',
     originalRequest ? `The user's request was: ${originalRequest}` : '',
     'Session activity log:',
@@ -71,6 +76,23 @@ try {
       nextSteps: clean(parsed.next_steps),
     },
   });
+  // durable facts ride the same queue; upsertFact's similarity check absorbs
+  // repeats across sessions (capped at 3 per session by the prompt AND here)
+  if (Array.isArray(parsed.facts)) {
+    for (const f of parsed.facts.slice(0, 3)) {
+      if (typeof f !== 'string') continue; // objects/nulls stringify into junk
+      const text = clean(f).slice(0, 500);
+      if (text.trim().length >= 8) {
+        writeQueueEvent({
+          kind: 'fact',
+          ts: new Date().toISOString(),
+          sessionId,
+          project: rows[0].project,
+          payload: { text, scope: 'project', source: 'enhancer' },
+        });
+      }
+    }
+  }
   // nudge a pass so the polish lands without waiting for the next hook
   const { runIndexerPass } = await import('./indexer.mjs');
   await runIndexerPass({ deadlineMs: 10_000 });

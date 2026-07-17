@@ -1,0 +1,14 @@
+{
+  "name": "Total-Recall",
+  "description": "Total Recall — persistent, private, per-person memory for Claude Code and Claude Desktop. No daemons, no ports, nothing that can hang a session.",
+  "owner": {
+    "name": "Thejjones"
+  },
+  "plugins": [
+    {
+      "name": "total-recall",
+      "source": "./",
+      "description": "Persistent cross-session memory for Claude Code that cannot hang your session. Hooks capture passively, memory injects at session start, and the bundled MCP server + skill add on-demand search and durable facts."
+    }
+  ]
+}
